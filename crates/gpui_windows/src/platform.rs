@@ -62,6 +62,8 @@ struct WindowsPlatformInner {
     dispatcher: Arc<WindowsDispatcher>,
 }
 
+pub(crate) type ApplicationQuitCallback = Rc<Cell<Option<Box<dyn FnMut()>>>>;
+
 pub(crate) struct WindowsPlatformState {
     callbacks: PlatformCallbacks,
     menus: RefCell<Vec<OwnedMenu>>,
@@ -79,7 +81,7 @@ pub(crate) struct WindowsPlatformState {
 #[derive(Default)]
 struct PlatformCallbacks {
     open_urls: Cell<Option<Box<dyn FnMut(Vec<String>)>>>,
-    quit: Cell<Option<Box<dyn FnMut()>>>,
+    quit: ApplicationQuitCallback,
     reopen: Cell<Option<Box<dyn FnMut()>>>,
     app_menu_action: Cell<Option<Box<dyn FnMut(&dyn Action)>>>,
     will_open_app_menu: Cell<Option<Box<dyn FnMut()>>>,
@@ -241,6 +243,7 @@ impl WindowsPlatform {
             validation_number: self.inner.validation_number,
             main_receiver: self.inner.main_receiver.clone(),
             platform_window_handle: self.handle,
+            quit_callback: self.inner.state.callbacks.quit.clone(),
             disable_direct_composition: self.disable_direct_composition,
             directx_devices: self.inner.state.directx_devices.borrow().clone().unwrap(),
             invalidate_devices: self.invalidate_devices.clone(),
@@ -460,8 +463,7 @@ impl Platform for WindowsPlatform {
             }
         }
 
-        self.inner
-            .with_callback(|callbacks| &callbacks.quit, |callback| callback());
+        invoke_application_quit_callback(&self.inner.state.callbacks.quit);
     }
 
     fn quit(&self) {
@@ -953,6 +955,14 @@ impl Platform for WindowsPlatform {
     }
 }
 
+pub(crate) fn invoke_application_quit_callback(quit_callback: &ApplicationQuitCallback) {
+    let callback = quit_callback.take();
+    if let Some(mut callback) = callback {
+        callback();
+        quit_callback.set(Some(callback));
+    }
+}
+
 impl WindowsPlatformInner {
     fn new(context: &mut PlatformWindowCreateContext) -> Result<Rc<Self>> {
         let state = WindowsPlatformState::new(context.directx_devices.take());
@@ -1176,6 +1186,7 @@ pub(crate) struct WindowCreationInfo {
     pub(crate) validation_number: usize,
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
+    pub(crate) quit_callback: ApplicationQuitCallback,
     pub(crate) disable_direct_composition: bool,
     pub(crate) directx_devices: DirectXDevices,
     /// Flag to instruct the `VSyncProvider` thread to invalidate the directx devices

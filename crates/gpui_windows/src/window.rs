@@ -104,6 +104,7 @@ pub(crate) struct WindowsWindowInner {
     pub(crate) validation_number: usize,
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
+    pub(crate) quit_callback: ApplicationQuitCallback,
     pub(crate) parent_hwnd: Option<HWND>,
 }
 
@@ -277,6 +278,7 @@ impl WindowsWindowInner {
             validation_number: context.validation_number,
             main_receiver: context.main_receiver.clone(),
             platform_window_handle: context.platform_window_handle,
+            quit_callback: context.quit_callback.clone(),
             system_settings: WindowsSystemSettings::new(),
             parent_hwnd: context.parent_hwnd,
         }))
@@ -405,6 +407,7 @@ struct WindowCreateContext {
     validation_number: usize,
     main_receiver: PriorityQueueReceiver<RunnableVariant>,
     platform_window_handle: HWND,
+    quit_callback: ApplicationQuitCallback,
     appearance: WindowAppearance,
     disable_direct_composition: bool,
     directx_devices: DirectXDevices,
@@ -434,6 +437,7 @@ impl WindowsWindow {
             validation_number,
             main_receiver,
             platform_window_handle,
+            quit_callback,
             disable_direct_composition,
             directx_devices,
             invalidate_devices,
@@ -518,6 +522,7 @@ impl WindowsWindow {
             validation_number,
             main_receiver,
             platform_window_handle,
+            quit_callback,
             appearance,
             disable_direct_composition,
             directx_devices,

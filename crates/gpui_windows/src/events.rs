@@ -174,6 +174,7 @@ impl WindowsWindowInner {
 
     fn handle_end_session_msg(&self, wparam: WPARAM) -> Option<isize> {
         if wparam.0 != 0 {
+            invoke_application_quit_callback(&self.quit_callback);
             unsafe { PostQuitMessage(0) };
         }
         Some(0)
