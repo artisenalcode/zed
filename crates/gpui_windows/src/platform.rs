@@ -61,6 +61,8 @@ struct WindowsPlatformInner {
     dispatcher: Arc<WindowsDispatcher>,
 }
 
+pub(crate) type ApplicationQuitCallback = Rc<Cell<Option<Box<dyn FnMut()>>>>;
+
 pub(crate) struct WindowsPlatformState {
     callbacks: PlatformCallbacks,
     menus: RefCell<Vec<OwnedMenu>>,
@@ -78,7 +80,7 @@ pub(crate) struct WindowsPlatformState {
 #[derive(Default)]
 struct PlatformCallbacks {
     open_urls: Cell<Option<Box<dyn FnMut(Vec<String>)>>>,
-    quit: Cell<Option<Box<dyn FnMut()>>>,
+    quit: ApplicationQuitCallback,
     reopen: Cell<Option<Box<dyn FnMut()>>>,
     app_menu_action: Cell<Option<Box<dyn FnMut(&dyn Action)>>>,
     will_open_app_menu: Cell<Option<Box<dyn FnMut()>>>,
@@ -240,6 +242,7 @@ impl WindowsPlatform {
             validation_number: self.inner.validation_number,
             main_receiver: self.inner.main_receiver.clone(),
             platform_window_handle: self.handle,
+            quit_callback: self.inner.state.callbacks.quit.clone(),
             disable_direct_composition: self.disable_direct_composition,
             directx_devices: self.inner.state.directx_devices.borrow().clone().unwrap(),
             invalidate_devices: self.invalidate_devices.clone(),
@@ -426,8 +429,7 @@ impl Platform for WindowsPlatform {
             }
         }
 
-        self.inner
-            .with_callback(|callbacks| &callbacks.quit, |callback| callback());
+        invoke_application_quit_callback(&self.inner.state.callbacks.quit);
     }
 
     fn quit(&self) {
@@ -909,6 +911,14 @@ impl Platform for WindowsPlatform {
     }
 }
 
+pub(crate) fn invoke_application_quit_callback(quit_callback: &ApplicationQuitCallback) {
+    let callback = quit_callback.take();
+    if let Some(mut callback) = callback {
+        callback();
+        quit_callback.set(Some(callback));
+    }
+}
+
 impl WindowsPlatformInner {
     fn new(context: &mut PlatformWindowCreateContext) -> Result<Rc<Self>> {
         let state = WindowsPlatformState::new(context.directx_devices.take());
@@ -953,8 +963,7 @@ impl WindowsPlatformInner {
             | WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD
             | WM_GPUI_DOCK_MENU_ACTION
             | WM_GPUI_KEYBOARD_LAYOUT_CHANGED
-            | WM_GPUI_GPU_DEVICE_LOST
-            | WM_GPUI_END_SESSION => self.handle_gpui_events(msg, wparam, lparam),
+            | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
             WM_POWERBROADCAST => self.handle_power_broadcast(wparam),
             _ => None,
         };
@@ -979,18 +988,8 @@ impl WindowsPlatformInner {
             WM_GPUI_DOCK_MENU_ACTION => self.handle_dock_action_event(lparam.0 as _),
             WM_GPUI_KEYBOARD_LAYOUT_CHANGED => self.handle_keyboard_layout_change(),
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
-            WM_GPUI_END_SESSION => self.handle_end_session(),
             _ => unreachable!(),
         }
-    }
-
-    fn handle_end_session(&self) -> Option<isize> {
-        let callback = self.state.callbacks.quit.take();
-        if let Some(mut callback) = callback {
-            callback();
-        }
-        unsafe { PostQuitMessage(0) };
-        Some(0)
     }
 
     fn close_one_window(&self, target_window: HWND) -> bool {
@@ -1143,6 +1142,7 @@ pub(crate) struct WindowCreationInfo {
     pub(crate) validation_number: usize,
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
+    pub(crate) quit_callback: ApplicationQuitCallback,
     pub(crate) disable_direct_composition: bool,
     pub(crate) directx_devices: DirectXDevices,
     /// Flag to instruct the `VSyncProvider` thread to invalidate the directx devices
